@@ -185,9 +185,7 @@
             if (mostrarErro) nomeFoiValidado = true;
             const nome = inputNome.value.trim();
             const temNomeESobrenome = nome.split(/\s+/).filter(Boolean).length >= 2;
-            const mensagem = nome
-                ? 'Informe seu nome e sobrenome. Pode ser abreviado, por exemplo: Gustavo J.'
-                : 'Informe seu nome e sobrenome.';
+            const mensagem = 'Por favor, informe seu nome e sobrenome.';
             const exibirErro = nomeFoiValidado && !temNomeESobrenome;
 
             inputNome.setAttribute('aria-invalid', String(exibirErro));
