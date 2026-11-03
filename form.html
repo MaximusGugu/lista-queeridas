@@ -52,10 +52,11 @@
                     <p id="publicAuthMessage" class="login-message hidden" role="alert"></p>
                 </div>
 
-                <form id="formInscricao" class="hidden">
+                <form id="formInscricao" class="hidden" novalidate>
                     <div class="campo">
                         <label>Nome Completo:</label>
-                        <input type="text" id="iptNome" class="input-text" placeholder="Qual seu nome no WhatsApp" required>
+                        <input type="text" id="iptNome" class="input-text" placeholder="Nome e sobrenome" autocomplete="name" aria-describedby="nomeError" required>
+                        <p id="nomeError" class="login-message is-erro hidden" role="alert"></p>
                     </div>
                     <div class="campo">
                         <label>E-mail:</label>
@@ -103,6 +104,8 @@
         const authGate = document.getElementById('publicAuthGate');
         const authMessage = document.getElementById('publicAuthMessage');
         const formInscricao = document.getElementById('formInscricao');
+        const inputNome = document.getElementById('iptNome');
+        const nomeError = document.getElementById('nomeError');
         const inputEmail = document.getElementById('iptEmail');
         const btnGoogle = document.getElementById('btnPublicGoogleLogin');
         const btnTrocarConta = document.getElementById('btnSwitchPublicAccount');
@@ -175,6 +178,26 @@
             authMessage.textContent = texto || '';
             authMessage.className = `login-message ${texto ? 'is-erro' : 'hidden'}`;
         }
+
+        let nomeFoiValidado = false;
+
+        function validarNomeCompleto(mostrarErro = false) {
+            if (mostrarErro) nomeFoiValidado = true;
+            const nome = inputNome.value.trim();
+            const temNomeESobrenome = nome.split(/\s+/).filter(Boolean).length >= 2;
+            const mensagem = nome
+                ? 'Informe seu nome e sobrenome. Pode ser abreviado, por exemplo: Gustavo J.'
+                : 'Informe seu nome e sobrenome.';
+            const exibirErro = nomeFoiValidado && !temNomeESobrenome;
+
+            inputNome.setAttribute('aria-invalid', String(exibirErro));
+            nomeError.textContent = exibirErro ? mensagem : '';
+            nomeError.classList.toggle('hidden', !exibirErro);
+            return temNomeESobrenome;
+        }
+
+        inputNome.addEventListener('input', () => validarNomeCompleto());
+        inputNome.addEventListener('blur', () => validarNomeCompleto(true));
 
         function mensagemErroGoogle(error) {
             if (error?.code === 'auth/network-request-failed') return 'Sem conexão com o Google. Verifique sua internet.';
@@ -442,6 +465,10 @@
 
         formInscricao.onsubmit = async (e) => {
             e.preventDefault();
+            if (!validarNomeCompleto(true)) {
+                inputNome.focus();
+                return;
+            }
             const btn = document.getElementById('btnSubmit');
             btn.disabled = true;
             btnTrocarConta.disabled = true;
@@ -452,7 +479,7 @@
                 const usuario = auth.currentUser;
                 if (!usuarioGoogleValido(usuario)) throw new Error("LOGIN_NECESSARIO");
                 const inscricaoRef = doc(collection(formularioRef, "inscricoes"));
-                const nome = document.getElementById('iptNome').value.trim();
+                const nome = inputNome.value.trim().replace(/\s+/g, ' ');
                 const email = usuario.email;
                 const autorUid = usuario.uid;
                 await runTransaction(db, async transaction => {
