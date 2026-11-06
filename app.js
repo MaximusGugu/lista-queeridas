@@ -38,6 +38,7 @@ window.fecharModal = (id) => {
 const presets = {
     "TODES_QUARTA": { nomeJogo: "Vôlei de quadra TODES 🏳️‍🌈", quadra: "DOM BOSCO - ITAJAÍ", dia: "Quarta-Feira", inicio: "20h30", fim: "22h30", limite: 21, pix: "(51) 980644783 (Pagamento até às 14h)", valor: "15,00", adm: "Gustavo José" },
     "TODES_SEXTA": { nomeJogo: "Vôlei de quadra TODES 🏳️‍🌈", quadra: "ESCOLA JOSÉ MEDEIROS VIEIRA - ITAJAÍ", dia: "Sexta-Feira", inicio: "20h", fim: "22h30", limite: 21, pix: "(51) 980644783 (Pagamento até às 14h)", valor: "10,00", adm: "Gustavo Floriani" },
+    "TODES_SABADO": { nomeJogo: "Vôlei de quadra TODES 🏳️‍🌈", quadra: "", dia: "Sábado", inicio: "", fim: "", limite: 21, pix: "", valor: "", adm: "" },
     "ALLSTARS_QUARTA": { nomeJogo: "Vôlei de quadra ALL STARS ⭐", quadra: "ESCOLA JOSÉ MEDEIROS VIEIRA - ITAJAÍ", dia: "Quarta-Feira", inicio: "20h", fim: "22h30", limite: 21, pix: "(51) 980644783 (Pagamento até às 14h)", valor: "10,00", adm: "Marcelo Venturin" },
     "ALLSTARS_SABADO": { nomeJogo: "Vôlei de quadra ALL STARS ⭐", quadra: "DOM BOSCO - ITAJAÍ", dia: "Sábado", inicio: "17h", fim: "19h30", limite: 21, pix: "(51) 980644783 (Pagamento até às 14h)", valor: "14,00", adm: "Lucas Caetano" },
     "ELAX_QUINTA": { nomeJogo: "Vôlei de quadra ELAX 🌸", quadra: "E.B GASPAR DA COSTA MORAES - ITAJAÍ", dia: "Quinta-Feira", inicio: "21h", fim: "23h", limite: 18, pix: "(51) 980644783 (Pagamento até às 11h)", valor: "14,00", adm: "Lua Lisboa" },
@@ -305,9 +306,10 @@ auth.onAuthStateChanged(async (user) => {
             if (snap.exists() && snap.data().listas) {
                 registrarJogadoresConhecidos(snap.data().listas);
                 db_local.listas = snap.data().listas;
+                const listasCriadas = garantirListasPadrao();
                 const seedsCriadas = garantirSeedsFormulario();
                 const datasAtualizadas = atualizarDatasAutomaticas();
-                if (seedsCriadas || datasAtualizadas) await salvar();
+                if (listasCriadas || seedsCriadas || datasAtualizadas) await salvar();
                 await publicarTodosFormularios().catch(error => console.error("Falha ao publicar formulários:", error));
                 const spinner = document.getElementById("loadingSpinner");
                 if(spinner) spinner.style.display = "none";
@@ -367,15 +369,27 @@ function mesclarListasComNuvem(listasNuvem, listasLocais) {
     return resultado;
 }
 
-async function inicializarBancoNovo() {
+function criarListaPadrao(key) {
+    return {
+        config: { ...presets[key], data: calcularProximaData(presets[key].dia), formAberto: false, formSeed: gerarSeedFormulario(), textoApoio: "", mapaLink: "", grupoLink: LINK_GRUPO_PADRAO, abreDiasAntes: DIAS_ANTES_ABERTURA_PADRAO, abreHorario: HORARIO_ABERTURA_PADRAO },
+        jogadores: (key === "ELAX_QUINTA" || key === "PRAIA_DOMINGO")
+            ? Array.from({ length: key === "ELAX_QUINTA" ? 17 : 14 }, (_, i) => ({ id: "p-"+Date.now()+i, nome: "", pago: false }))
+            : []
+    };
+}
+
+function garantirListasPadrao() {
+    let alterou = false;
     Object.keys(presets).forEach(key => {
-        db_local.listas[key] = {
-            config: { ...presets[key], data: calcularProximaData(presets[key].dia), formAberto: false, formSeed: gerarSeedFormulario(), textoApoio: "", mapaLink: "", grupoLink: LINK_GRUPO_PADRAO, abreDiasAntes: DIAS_ANTES_ABERTURA_PADRAO, abreHorario: HORARIO_ABERTURA_PADRAO },
-            jogadores: (key === "ELAX_QUINTA" || key === "PRAIA_DOMINGO") 
-                ? Array.from({ length: key === "ELAX_QUINTA" ? 17 : 14 }, (_, i) => ({ id: "p-"+Date.now()+i, nome: "", pago: false }))
-                : []
-        };
+        if (db_local.listas[key]) return;
+        db_local.listas[key] = criarListaPadrao(key);
+        alterou = true;
     });
+    return alterou;
+}
+
+async function inicializarBancoNovo() {
+    garantirListasPadrao();
     await salvar();
 }
 
