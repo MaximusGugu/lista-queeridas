@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="manifest.json" />
@@ -10,7 +11,7 @@
     <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/MaximusGugu/lista-queeridas/refs/heads/main/favicon.png" />
     <title>Inscrição - Queeridas Volleyball</title>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261216-1">
+    <link rel="stylesheet" href="style.css?v=20261216-2">
     <script src="standalone-navigation.js" defer></script>
 </head>
 <body class="public-form-page">
@@ -73,6 +74,7 @@
                         </div>
                     </div>
                     <button type="submit" id="btnSubmit" class="btn-enviar">ENVIAR MINHA INSCRIÇÃO</button>
+                    <p id="formSubmitError" class="login-message is-erro hidden form-submit-error" role="alert"></p>
                 </form>
             </div>
         </div>
@@ -116,6 +118,7 @@
         const publicScheduleField = document.getElementById('publicScheduleField');
         const inputHorario = document.getElementById('iptHorario');
         const horarioError = document.getElementById('horarioError');
+        const formSubmitError = document.getElementById('formSubmitError');
         const inputEmail = document.getElementById('iptEmail');
         const btnGoogle = document.getElementById('btnPublicGoogleLogin');
         const btnTrocarConta = document.getElementById('btnSwitchPublicAccount');
@@ -543,6 +546,8 @@
 
         formInscricao.onsubmit = async (e) => {
             e.preventDefault();
+            formSubmitError.textContent = '';
+            formSubmitError.classList.add('hidden');
             if (!validarNomeCompleto(true)) {
                 inputNome.focus();
                 return;
@@ -619,7 +624,10 @@
                     inputHorario.focus();
                 } else {
                     console.error("Erro ao salvar inscrição:", err);
-                    alert("Erro ao salvar. Tente novamente.");
+                    formSubmitError.textContent = err.code === 'permission-denied'
+                        ? 'Não foi possível concluir a inscrição agora. Tente novamente em alguns instantes.'
+                        : 'Erro ao salvar. Verifique sua conexão e tente novamente.';
+                    formSubmitError.classList.remove('hidden');
                 }
                 btn.disabled = false;
                 btnTrocarConta.disabled = false;

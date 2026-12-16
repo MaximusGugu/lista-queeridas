@@ -257,6 +257,24 @@ body.modal-open { position: fixed; left: 0; right: 0; width: 100%; overflow: hid
     white-space: nowrap;
 }
 
+.list-schedule-filter {
+    gap: 4px;
+    margin: 0 0 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.list-schedule-filter::-webkit-scrollbar { display: none; }
+.list-schedule-option {
+    flex: 1 0 auto;
+    min-width: max-content;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    white-space: nowrap;
+}
+.schedule-view-spacer { width: 16px; flex: 0 0 16px; }
+.schedule-list-empty { margin: 12px 0; color: var(--text-muted); font-size: 11px; font-weight: 700; text-align: center; }
+
 #listaJogadores .num {
     width: 20px;
     height: auto;
@@ -1015,6 +1033,7 @@ main.container { padding-bottom: 100px !important; }
 .input-text { width: 100%; padding: 12px 15px; border: 2px solid #e2e8f0; border-radius: 8px; font-family: inherit; font-size: 15px; transition: all 0.2s; }
 .input-text:focus { border-color: var(--color-praia); outline: none; background: #f0f9ff; }
 #iptHorario { cursor: pointer; background-color: white; }
+.form-submit-error { margin: 8px 0 0; text-align: center; }
 .btn-enviar { width: 100%; padding: 16px; background: var(--color-praia); color: white; border: none; border-radius: 8px; font-weight: 800; font-size: 16px; cursor: pointer; transition: transform 0.2s; }
 .btn-enviar:active { transform: scale(0.98); }
 .btn-enviar:disabled { background: #cbd5e1; cursor: not-allowed; }

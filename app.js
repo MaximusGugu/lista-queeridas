@@ -61,6 +61,7 @@ const listenersInscricoesPublicas = new Map();
 let filaSincronizacao = Promise.resolve();
 let duplicidadeEmCadastro = null;
 let horariosConfigEdicao = [];
+const filtrosHorarioAtivos = new Map();
 
 function gerarSeedFormulario() {
     const numeros = new Uint32Array(2);
@@ -94,6 +95,21 @@ function inputParaHorario(valor) {
 function formatarIntervaloHorario(horario) {
     if (!horario) return "";
     return `${horario.inicio} às ${horario.fim}`;
+}
+
+function jogadorPertenceAoHorario(jogador, horario) {
+    if (!horario) return false;
+    if (jogador.horarioId) return jogador.horarioId === horario.id;
+    return jogador.horarioInicio === horario.inicio && jogador.horarioFim === horario.fim;
+}
+
+function obterFiltroHorarioAtivo(listaAtual) {
+    const horarios = obterHorariosConfig(listaAtual.config);
+    if (horarios.length <= 1) return "todos";
+    const filtro = filtrosHorarioAtivos.get(aba_ativa) || "todos";
+    return filtro === "todos" || horarios.some(horario => horario.id === filtro)
+        ? filtro
+        : "todos";
 }
 
 function obterHorariosConfig(config) {
@@ -743,8 +759,45 @@ function render() {
         `;
         vincularEventosResumo(listaAtual);
     }
+    renderFiltroHorarios(listaAtual);
     renderLista(listaAtual, limite, adm);
     renderDuplicidades(listaAtual);
+}
+
+function renderFiltroHorarios(listaAtual) {
+    const container = document.getElementById("listaHorarioFilter");
+    if (!container) return;
+    const horarios = obterHorariosConfig(listaAtual.config);
+    container.replaceChildren();
+    container.classList.toggle("hidden", horarios.length <= 1);
+    if (horarios.length <= 1) {
+        filtrosHorarioAtivos.delete(aba_ativa);
+        return;
+    }
+
+    const filtroAtivo = obterFiltroHorarioAtivo(listaAtual);
+    const opcoes = [
+        { id: "todos", texto: "Todos", total: listaAtual.jogadores.length },
+        ...horarios.map(horario => ({
+            id: horario.id,
+            texto: formatarIntervaloHorario(horario),
+            total: listaAtual.jogadores.filter(jogador => jogadorPertenceAoHorario(jogador, horario)).length
+        }))
+    ];
+
+    opcoes.forEach(opcao => {
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = `nota-option list-schedule-option ${opcao.id === filtroAtivo ? "active" : ""}`;
+        botao.textContent = `${opcao.texto} (${opcao.total})`;
+        botao.setAttribute("aria-pressed", String(opcao.id === filtroAtivo));
+        botao.onclick = () => {
+            filtrosHorarioAtivos.set(aba_ativa, opcao.id);
+            renderFiltroHorarios(listaAtual);
+            renderLista(listaAtual, Number(listaAtual.config.limite || 0), listaAtual.config.adm);
+        };
+        container.appendChild(botao);
+    });
 }
 
 function renderLista(listaAtual, limite, adm) {
@@ -757,11 +810,18 @@ function renderLista(listaAtual, limite, adm) {
     divAdm.querySelector('.input-item').onblur = (e) => { listaAtual.config.adm = formatarNome(e.target.innerText.trim()); salvar(); };
     listaDOM.appendChild(divAdm);
 
+    const filtroHorario = obterFiltroHorarioAtivo(listaAtual);
+    const exibirTodos = filtroHorario === "todos";
+    const horarioFiltrado = obterHorariosConfig(listaAtual.config)
+        .find(horario => horario.id === filtroHorario);
+    const jogadoresVisiveis = listaAtual.jogadores
+        .map((jogador, indiceOriginal) => ({ jogador, indiceOriginal }))
+        .filter(({ jogador }) => exibirTodos || jogadorPertenceAoHorario(jogador, horarioFiltrado));
     const principal = listaAtual.jogadores.slice(0, limite - 1);
     const todosPagos = principal.length > 0 && principal.every(j => j.pago && j.nome.trim().length > 0);
 
     let bFechar = null;
-    if (todosPagos) {
+    if (todosPagos && exibirTodos) {
         bFechar = document.createElement("button");
         bFechar.className = "btn-fechar-lista";
         bFechar.innerText = "FECHAR LISTA E MONTAR TIMES";
@@ -770,26 +830,28 @@ function renderLista(listaAtual, limite, adm) {
 
     const exibirHorarioJogador = obterHorariosConfig(listaAtual.config).length > 1;
     let botaoInserido = false;
-    listaAtual.jogadores.forEach((jog, index) => {
-        const pos = index + 2;
+    let separadorEsperaInserido = false;
+    jogadoresVisiveis.forEach(({ jogador: jog, indiceOriginal }) => {
+        const pos = indiceOriginal + 2;
         const emailFormulario = jog.inscricaoId && jog.email
             ? `<span class="form-submitter-email" title="Inscrição enviada por ${escaparHtml(jog.email)}">${escaparHtml(jog.email)}</span>`
             : "";
         const horarioFormulario = exibirHorarioJogador && jog.horarioInicio && jog.horarioFim
             ? `<span class="form-player-schedule">${escaparHtml(`${jog.horarioInicio} às ${jog.horarioFim}`)}</span>`
             : "";
-        if (pos === limite + 1) {
+        if (pos > limite && !separadorEsperaInserido) {
             if (bFechar) { listaDOM.appendChild(bFechar); botaoInserido = true; }
             const s = document.createElement("div");
             s.className = "espera-divider";
             s.innerHTML = "Lista de Espera &#9200;";
             listaDOM.appendChild(s);
+            separadorEsperaInserido = true;
         }
         const div = document.createElement("div");
         div.className = `item-compra ${pos > limite ? 'modo-espera' : ''} ${jog.pago ? 'is-pago' : ''}`;
         div.setAttribute('data-id', jog.id);
         div.innerHTML = `
-            <div class="drag-handle">&#10303;</div>
+            <div class="${exibirTodos ? "drag-handle" : "schedule-view-spacer"}">${exibirTodos ? "&#10303;" : ""}</div>
             <span class="num">${pos}</span>
             <div class="player-main-info ${emailFormulario || horarioFormulario ? 'has-form-email' : ''}">
                 <span class="input-item" contenteditable="true">${formatarNome(jog.nome)}</span>
@@ -804,8 +866,14 @@ function renderLista(listaAtual, limite, adm) {
         div.querySelector(".btn-del").onclick = () => { listaAtual.jogadores = listaAtual.jogadores.filter(j => j.id !== jog.id); salvar(); };
         listaDOM.appendChild(div);
     });
+    if (!jogadoresVisiveis.length) {
+        const vazio = document.createElement("p");
+        vazio.className = "schedule-list-empty";
+        vazio.textContent = "Nenhuma pessoa selecionou este horário.";
+        listaDOM.appendChild(vazio);
+    }
     if (bFechar && !botaoInserido) listaDOM.appendChild(bFechar);
-    if (!listaDOM.dataset.sortable) {
+    if (exibirTodos && !listaDOM.dataset.sortable) {
          new Sortable(listaDOM, { animation: 150, handle: '.drag-handle', ghostClass: 'sortable-ghost', onEnd: () => reordenarItens() });
          listaDOM.dataset.sortable = "true";
     }
