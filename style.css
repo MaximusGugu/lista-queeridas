@@ -246,6 +246,17 @@ body.modal-open { position: fixed; left: 0; right: 0; width: 100%; overflow: hid
     text-overflow: ellipsis;
 }
 
+#listaJogadores .form-player-schedule {
+    flex: 0 0 auto;
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: #e0f2fe;
+    color: #0369a1;
+    font-size: 8px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
 #listaJogadores .num {
     width: 20px;
     height: auto;
@@ -417,6 +428,70 @@ body.modal-open { position: fixed; left: 0; right: 0; width: 100%; overflow: hid
 .config-panel textarea { min-height: 58px; height: 58px; resize: vertical; margin-bottom: 10px; line-height: 1.35; }
 .config-panel-grid { margin: 2px 0 10px; }
 .config-panel-grid .campo-modal { margin-bottom: 0; }
+.schedule-config-box {
+    margin: 3px 0 10px;
+    padding: 10px;
+    border: 1px solid #dbe4ef;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+.schedule-config-header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.schedule-config-header label { margin: 0; }
+.schedule-config-header span { color: #94a3b8; font-size: 8px; font-weight: 700; text-align: right; }
+.schedule-config-list { display: flex; flex-direction: column; gap: 6px; }
+.schedule-config-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 30px;
+    align-items: end;
+    gap: 8px;
+    padding: 7px;
+    border: 1px solid #e2e8f0;
+    border-radius: 7px;
+    background: white;
+}
+.schedule-config-field { min-width: 0; }
+.schedule-config-field > span { display: block; margin-bottom: 2px; color: #64748b; font-size: 8px; font-weight: 800; text-transform: uppercase; }
+.schedule-value,
+.schedule-time-input {
+    width: 100%;
+    min-height: 32px;
+    padding: 5px 8px;
+    border: 1px solid #dbe4ef;
+    border-radius: 6px;
+    background: #f8fafc;
+    color: var(--text-dark);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    text-align: center;
+}
+.schedule-value { cursor: text; }
+.schedule-value:focus,
+.schedule-time-input:focus { border-color: var(--color-praia); outline: none; background: white; }
+.schedule-separator { align-self: center; padding-top: 11px; color: #94a3b8; font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.schedule-delete { align-self: end; width: 30px; height: 32px; }
+.schedule-enter-hint { align-self: end; display: flex; align-items: center; justify-content: center; height: 32px; color: #94a3b8; font-size: 8px; font-weight: 800; text-transform: uppercase; }
+.schedule-empty-state { margin: 0; padding: 9px; color: #94a3b8; font-size: 10px; text-align: center; }
+.schedule-add-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin: 8px auto 0;
+    border: none;
+    border-radius: 50%;
+    background: #e0f2fe;
+    color: #0369a1;
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+}
+.schedule-add-button:hover { background: #bae6fd; }
+.schedule-config-error { margin: 7px 0 0; color: #b91c1c; font-size: 9px; font-weight: 700; text-align: center; }
 
 .modal-buttons { 
     display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 6px; 
@@ -939,6 +1014,7 @@ main.container { padding-bottom: 100px !important; }
 .campo label { display: block; font-size: 13px; font-weight: 700; color: #334155; margin-bottom: 8px; text-transform: uppercase; }
 .input-text { width: 100%; padding: 12px 15px; border: 2px solid #e2e8f0; border-radius: 8px; font-family: inherit; font-size: 15px; transition: all 0.2s; }
 .input-text:focus { border-color: var(--color-praia); outline: none; background: #f0f9ff; }
+#iptHorario { cursor: pointer; background-color: white; }
 .btn-enviar { width: 100%; padding: 16px; background: var(--color-praia); color: white; border: none; border-radius: 8px; font-weight: 800; font-size: 16px; cursor: pointer; transition: transform 0.2s; }
 .btn-enviar:active { transform: scale(0.98); }
 .btn-enviar:disabled { background: #cbd5e1; cursor: not-allowed; }

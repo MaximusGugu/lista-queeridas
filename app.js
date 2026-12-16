@@ -60,11 +60,73 @@ const idsJogadoresConhecidos = new Map();
 const listenersInscricoesPublicas = new Map();
 let filaSincronizacao = Promise.resolve();
 let duplicidadeEmCadastro = null;
+let horariosConfigEdicao = [];
 
 function gerarSeedFormulario() {
     const numeros = new Uint32Array(2);
     crypto.getRandomValues(numeros);
     return Array.from(numeros, numero => String(numero).padStart(10, "0")).join("");
+}
+
+function gerarIdHorario() {
+    if (crypto.randomUUID) return `horario-${crypto.randomUUID()}`;
+    return `horario-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function horarioParaInput(valor) {
+    const partes = /^(\d{1,2})(?:h|:)?(\d{2})?$/.exec(String(valor || "").trim());
+    if (!partes) return "";
+    const hora = Number(partes[1]);
+    const minuto = Number(partes[2] || 0);
+    if (hora > 23 || minuto > 59) return "";
+    return `${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`;
+}
+
+function inputParaHorario(valor) {
+    const partes = /^(\d{2}):(\d{2})$/.exec(String(valor || ""));
+    if (!partes) return "";
+    const hora = Number(partes[1]);
+    const minuto = Number(partes[2]);
+    if (hora > 23 || minuto > 59) return "";
+    return minuto ? `${hora}h${String(minuto).padStart(2, "0")}` : `${hora}h`;
+}
+
+function formatarIntervaloHorario(horario) {
+    if (!horario) return "";
+    return `${horario.inicio} às ${horario.fim}`;
+}
+
+function obterHorariosConfig(config) {
+    const origem = Array.isArray(config?.horarios)
+        ? config.horarios
+        : (config?.inicio && config?.fim
+            ? [{ id: "horario-1", inicio: config.inicio, fim: config.fim }]
+            : []);
+
+    return origem.map((horario, index) => ({
+        id: String(horario?.id || `horario-${index + 1}`),
+        inicio: inputParaHorario(horarioParaInput(horario?.inicio)),
+        fim: inputParaHorario(horarioParaInput(horario?.fim))
+    })).filter(horario => horario.inicio && horario.fim);
+}
+
+function garantirHorariosListas() {
+    let alterou = false;
+    Object.values(db_local.listas).forEach(lista => {
+        if (!lista?.config) return;
+        const horarios = obterHorariosConfig(lista.config);
+        const inicio = horarios[0]?.inicio || "";
+        const fim = horarios[0]?.fim || "";
+        if (JSON.stringify(lista.config.horarios || null) !== JSON.stringify(horarios)
+            || lista.config.inicio !== inicio
+            || lista.config.fim !== fim) {
+            lista.config.horarios = horarios;
+            lista.config.inicio = inicio;
+            lista.config.fim = fim;
+            alterou = true;
+        }
+    });
+    return alterou;
 }
 
 function garantirSeedsFormulario() {
@@ -97,6 +159,7 @@ function contarOcupacaoInicial(lista) {
 function montarDadosFormularioPublico(idLista, lista) {
     const config = lista.config;
     const gratuito = (config.pix || "").includes("FREE");
+    const horarios = obterHorariosConfig(config);
     return {
         listaId: idLista,
         vigente: true,
@@ -109,6 +172,8 @@ function montarDadosFormularioPublico(idLista, lista) {
         dia: config.dia || "",
         inicio: config.inicio || "",
         fim: config.fim || "",
+        horarios,
+        horarioIds: horarios.map(horario => horario.id),
         valorTexto: gratuito ? (config.pix || "Jogo FREE") : `R$ ${config.valor || "0,00"}`,
         limite: Number(config.limite || 0),
         textoApoio: config.textoApoio || "",
@@ -201,6 +266,9 @@ async function sincronizarInscricaoPublica(referencia) {
     await runTransaction(db, async transaction => {
         const inscricaoSnap = await transaction.get(referencia);
         const listaSnap = await transaction.get(docRef);
+        const formularioSnap = referencia.parent.parent
+            ? await transaction.get(referencia.parent.parent)
+            : null;
         if (!inscricaoSnap.exists() || inscricaoSnap.data().sincronizada) return;
         if (!listaSnap.exists()) throw new Error("Documento de listas não encontrado.");
 
@@ -209,6 +277,10 @@ async function sincronizarInscricaoPublica(referencia) {
         const listas = dadosAtuais.listas || {};
         const lista = listas[inscricao.listaId];
         if (!lista) throw new Error(`Lista ${inscricao.listaId} não encontrada.`);
+        const horariosFormulario = formularioSnap?.exists()
+            ? obterHorariosConfig(formularioSnap.data())
+            : obterHorariosConfig(lista.config);
+        const horarioEscolhido = horariosFormulario.find(horario => horario.id === inscricao.horarioId);
 
         const jogadores = [...(lista.jogadores || [])];
         const jaExiste = jogadores.some(jogador => jogador.inscricaoId === inscricao.inscricaoId);
@@ -220,7 +292,10 @@ async function sincronizarInscricaoPublica(referencia) {
                 timestamp: dataInscricaoComoIso(inscricao.criadoEm),
                 pago: false,
                 inscricaoId: inscricao.inscricaoId,
-                formularioToken: inscricao.formularioToken
+                formularioToken: inscricao.formularioToken,
+                horarioId: horarioEscolhido?.id || "",
+                horarioInicio: horarioEscolhido?.inicio || "",
+                horarioFim: horarioEscolhido?.fim || ""
             });
             listas[inscricao.listaId] = { ...lista, jogadores };
             transaction.set(docRef, { ...dadosAtuais, listas });
@@ -308,8 +383,9 @@ auth.onAuthStateChanged(async (user) => {
                 db_local.listas = snap.data().listas;
                 const listasCriadas = garantirListasPadrao();
                 const seedsCriadas = garantirSeedsFormulario();
+                const horariosCriados = garantirHorariosListas();
                 const datasAtualizadas = atualizarDatasAutomaticas();
-                if (listasCriadas || seedsCriadas || datasAtualizadas) await salvar();
+                if (listasCriadas || seedsCriadas || horariosCriados || datasAtualizadas) await salvar();
                 await publicarTodosFormularios().catch(error => console.error("Falha ao publicar formulários:", error));
                 const spinner = document.getElementById("loadingSpinner");
                 if(spinner) spinner.style.display = "none";
@@ -390,6 +466,7 @@ function garantirListasPadrao() {
 
 async function inicializarBancoNovo() {
     garantirListasPadrao();
+    garantirHorariosListas();
     await salvar();
 }
 
@@ -432,6 +509,156 @@ function popularSelectAdm(valorAtual = "") {
     select.value = admins.includes(valorSelecionado) ? valorSelecionado : "";
 }
 
+function mostrarErroHorariosConfig(texto = "") {
+    const erro = document.getElementById("cfgHorariosError");
+    if (!erro) return;
+    erro.textContent = texto;
+    erro.classList.toggle("hidden", !texto);
+}
+
+function iniciarEdicaoHorario(indice, campo, botao) {
+    if (botao.parentElement.querySelector("input")) return;
+    const horario = horariosConfigEdicao[indice];
+    const input = document.createElement("input");
+    input.type = "time";
+    input.step = "300";
+    input.className = "schedule-time-input";
+    input.value = horarioParaInput(horario[campo]);
+    botao.replaceWith(input);
+    input.focus();
+    try {
+        input.showPicker?.();
+    } catch (error) {
+        console.debug("Seletor de horário nativo indisponível:", error);
+    }
+
+    const cancelar = () => {
+        if (input.isConnected) input.replaceWith(botao);
+    };
+    const confirmar = () => {
+        const valor = inputParaHorario(input.value);
+        if (!valor) {
+            mostrarErroHorariosConfig("Informe um horário válido.");
+            return;
+        }
+        horariosConfigEdicao[indice][campo] = valor;
+        mostrarErroHorariosConfig();
+        renderHorariosConfig();
+    };
+
+    input.addEventListener("keydown", evento => {
+        if (evento.key === "Enter") {
+            evento.preventDefault();
+            confirmar();
+        } else if (evento.key === "Escape") {
+            evento.preventDefault();
+            cancelar();
+        }
+    });
+    input.addEventListener("blur", cancelar, { once: true });
+}
+
+function renderHorariosConfig() {
+    const container = document.getElementById("cfgHorariosLista");
+    if (!container) return;
+    container.innerHTML = "";
+
+    if (!horariosConfigEdicao.length) {
+        const vazio = document.createElement("p");
+        vazio.className = "schedule-empty-state";
+        vazio.textContent = "Nenhum horário cadastrado.";
+        container.appendChild(vazio);
+        return;
+    }
+
+    horariosConfigEdicao.forEach((horario, indice) => {
+        const linha = document.createElement("div");
+        linha.className = "schedule-config-row";
+        linha.innerHTML = `
+            <div class="schedule-config-field">
+                <span>Início</span>
+                <button type="button" class="schedule-value" data-field="inicio">${escaparHtml(horario.inicio)}</button>
+            </div>
+            <span class="schedule-separator">até</span>
+            <div class="schedule-config-field">
+                <span>Fim</span>
+                <button type="button" class="schedule-value" data-field="fim">${escaparHtml(horario.fim)}</button>
+            </div>
+            <button type="button" class="btn-del schedule-delete" aria-label="Excluir horário" title="Excluir horário">&times;</button>
+        `;
+        linha.querySelectorAll(".schedule-value").forEach(botao => {
+            botao.onclick = () => iniciarEdicaoHorario(indice, botao.dataset.field, botao);
+        });
+        linha.querySelector(".schedule-delete").onclick = () => {
+            horariosConfigEdicao.splice(indice, 1);
+            mostrarErroHorariosConfig();
+            renderHorariosConfig();
+        };
+        container.appendChild(linha);
+    });
+}
+
+function iniciarNovoHorario() {
+    const container = document.getElementById("cfgHorariosLista");
+    if (!container || container.querySelector(".schedule-config-row.is-draft")) return;
+    container.querySelector(".schedule-empty-state")?.remove();
+
+    const linha = document.createElement("div");
+    linha.className = "schedule-config-row is-draft";
+    linha.innerHTML = `
+        <div class="schedule-config-field">
+            <span>Início</span>
+            <input type="time" step="300" class="schedule-time-input" data-field="inicio">
+        </div>
+        <span class="schedule-separator">até</span>
+        <div class="schedule-config-field">
+            <span>Fim</span>
+            <input type="time" step="300" class="schedule-time-input" data-field="fim">
+        </div>
+        <span class="schedule-enter-hint">Enter</span>
+    `;
+    container.appendChild(linha);
+    const inputs = [...linha.querySelectorAll("input")];
+    inputs[0].focus();
+    try {
+        inputs[0].showPicker?.();
+    } catch (error) {
+        console.debug("Seletor de horário nativo indisponível:", error);
+    }
+
+    const cancelar = () => {
+        linha.remove();
+        if (!horariosConfigEdicao.length) renderHorariosConfig();
+    };
+    const confirmar = () => {
+        const inicio = inputParaHorario(inputs[0].value);
+        const fim = inputParaHorario(inputs[1].value);
+        if (!inicio || !fim) {
+            mostrarErroHorariosConfig("Preencha o início e o fim antes de confirmar.");
+            (inicio ? inputs[1] : inputs[0]).focus();
+            return;
+        }
+        horariosConfigEdicao.push({ id: gerarIdHorario(), inicio, fim });
+        mostrarErroHorariosConfig();
+        renderHorariosConfig();
+    };
+
+    linha.addEventListener("keydown", evento => {
+        if (evento.key === "Enter") {
+            evento.preventDefault();
+            confirmar();
+        } else if (evento.key === "Escape") {
+            evento.preventDefault();
+            cancelar();
+        }
+    });
+    linha.addEventListener("focusout", () => {
+        setTimeout(() => {
+            if (linha.isConnected && !linha.contains(document.activeElement)) cancelar();
+        }, 0);
+    });
+}
+
 function carregarDadosNoModal(idLista) {
     const lista = db_local.listas[idLista];
     if (!lista) return;
@@ -445,8 +672,9 @@ function carregarDadosNoModal(idLista) {
     document.getElementById("cfgAbreHorario").value = c.abreHorario || HORARIO_ABERTURA_PADRAO;
     document.getElementById("cfgData").value = c.data || "";
     document.getElementById("cfgDia").value = c.dia || "Segunda-Feira";
-    document.getElementById("cfgInicio").value = c.inicio || "";
-    document.getElementById("cfgFim").value = c.fim || "";
+    horariosConfigEdicao = obterHorariosConfig(c).map(horario => ({ ...horario }));
+    mostrarErroHorariosConfig();
+    renderHorariosConfig();
     document.getElementById("cfgValor").value = c.valor || "";
     document.getElementById("cfgLimite").value = c.limite || 21;
     document.getElementById("cfgPix").value = c.pix || "";
@@ -468,6 +696,10 @@ function render() {
     const listaAtual = db_local.listas[aba_ativa];
     if (!listaAtual) return;
     const { nomeJogo, quadra, data, dia, inicio, fim, valor, limite, pix, adm, formAberto } = listaAtual.config;
+    const horariosLista = obterHorariosConfig(listaAtual.config);
+    const textoHorarios = horariosLista.length
+        ? horariosLista.map(formatarIntervaloHorario).join(" | ")
+        : `${inicio} às ${fim}`;
     document.body.className = `theme-${aba_ativa.split('_')[0].toLowerCase()}`;
     const tApp = document.getElementById("tituloApp");
     if(tApp) tApp.innerText = `LISTA ${nomeJogo.toUpperCase()}`;
@@ -488,7 +720,7 @@ function render() {
                 <span class="edit-text" contenteditable="true" data-key="data">${data || 'dd/mm'}</span>
                 (<span class="edit-day-trigger">${dia}</span>)
             </div>
-            <div class="info-row">&#128338; ${inicio} &agrave;s ${fim}</div>
+            <div class="info-row">&#128338; ${escaparHtml(textoHorarios)}</div>
             <div class="info-row">&#128176; ${isFree ? pix : 'R$ ' + valor + ' | Pix: ' + pix}</div>
             
             <div class="card-actions">
@@ -536,11 +768,15 @@ function renderLista(listaAtual, limite, adm) {
         bFechar.onclick = () => fecharListaEMontarTimes(listaAtual);
     }
 
+    const exibirHorarioJogador = obterHorariosConfig(listaAtual.config).length > 1;
     let botaoInserido = false;
     listaAtual.jogadores.forEach((jog, index) => {
         const pos = index + 2;
         const emailFormulario = jog.inscricaoId && jog.email
             ? `<span class="form-submitter-email" title="Inscrição enviada por ${escaparHtml(jog.email)}">${escaparHtml(jog.email)}</span>`
+            : "";
+        const horarioFormulario = exibirHorarioJogador && jog.horarioInicio && jog.horarioFim
+            ? `<span class="form-player-schedule">${escaparHtml(`${jog.horarioInicio} às ${jog.horarioFim}`)}</span>`
             : "";
         if (pos === limite + 1) {
             if (bFechar) { listaDOM.appendChild(bFechar); botaoInserido = true; }
@@ -555,9 +791,10 @@ function renderLista(listaAtual, limite, adm) {
         div.innerHTML = `
             <div class="drag-handle">&#10303;</div>
             <span class="num">${pos}</span>
-            <div class="player-main-info ${emailFormulario ? 'has-form-email' : ''}">
+            <div class="player-main-info ${emailFormulario || horarioFormulario ? 'has-form-email' : ''}">
                 <span class="input-item" contenteditable="true">${formatarNome(jog.nome)}</span>
                 ${emailFormulario}
+                ${horarioFormulario}
             </div>
             <input type="checkbox" class="check-pago" ${jog.pago ? 'checked' : ''}>
             <button class="btn-del">&times;</button>
@@ -1182,6 +1419,8 @@ function inicializarEventosBotoes() {
     document.querySelectorAll('.cfg-list-option').forEach(btn => {
         btn.onclick = () => selecionarModalidadeConfig(btn.getAttribute('data-id'));
     });
+    const btnAddHorario = document.getElementById("btnAddHorario");
+    if (btnAddHorario) btnAddHorario.onclick = iniciarNovoHorario;
     const selDia = document.getElementById("cfgDia");
     if(selDia) selDia.onchange = (e) => { document.getElementById("cfgData").value = calcularProximaData(e.target.value); };
 
@@ -1189,6 +1428,12 @@ function inicializarEventosBotoes() {
     if(bSav) bSav.onclick = async () => {
         const mod = document.getElementById("cfgModalidade").value;
         const configAtual = db_local.listas[mod].config;
+        const horarios = horariosConfigEdicao.map(horario => ({ ...horario }));
+        if (!horarios.length) {
+            mostrarErroHorariosConfig("Cadastre pelo menos um horário para a lista.");
+            document.getElementById("btnAddHorario")?.focus();
+            return;
+        }
         const novoFormAberto = document.getElementById("cfgFormStatus").value === "true";
         const statusFoiAlterado = novoFormAberto !== !!configAtual.formAberto;
         const diaSelecionado = document.getElementById("cfgDia").value;
@@ -1203,8 +1448,9 @@ function inicializarEventosBotoes() {
             abreHorario: document.getElementById("cfgAbreHorario").value || HORARIO_ABERTURA_PADRAO,
             data: dataInformada || calcularProximaData(diaSelecionado), 
             dia: diaSelecionado, 
-            inicio: document.getElementById("cfgInicio").value, 
-            fim: document.getElementById("cfgFim").value, 
+            horarios,
+            inicio: horarios[0].inicio,
+            fim: horarios[0].fim,
             valor: document.getElementById("cfgValor").value, 
             limite: parseInt(document.getElementById("cfgLimite").value), 
             pix: document.getElementById("cfgPix").value, 
@@ -1323,7 +1569,12 @@ function vincularEventosResumo(listaAtual) {
     document.getElementById("btnCopyWhatsapp").onclick = (e) => {
         const c = listaAtual.config;
         const isFree = c.pix.includes("FREE");
-        let texto = `*${c.nomeJogo}*\n📍 ${c.quadra.toUpperCase()} | ${c.data} (${c.dia}) | ${c.inicio} às ${c.fim}\n💰 ${isFree ? '' : 'R$' + c.valor} (${c.limite} pessoas) | ${isFree ? c.pix : 'Pix: ' + c.pix}\n\n1 - ${formatarNome(c.adm)} ✅\n`;
+        const horarios = obterHorariosConfig(c);
+        const multiplosHorarios = horarios.length > 1;
+        const textoHorarios = horarios.length
+            ? horarios.map(formatarIntervaloHorario).join(" / ")
+            : `${c.inicio} às ${c.fim}`;
+        let texto = `*${c.nomeJogo}*\n📍 ${c.quadra.toUpperCase()} | ${c.data} (${c.dia}) | ${textoHorarios}\n💰 ${isFree ? '' : 'R$' + c.valor} (${c.limite} pessoas) | ${isFree ? c.pix : 'Pix: ' + c.pix}\n\n1 - ${formatarNome(c.adm)} ✅\n`;
         let separadorEsperaInserido = false;
         listaAtual.jogadores.forEach((j, i) => {
             const posicao = i + 2;
@@ -1331,7 +1582,10 @@ function vincularEventosResumo(listaAtual) {
                 texto += `\n*LISTA DE ESPERA ⏰*\n`;
                 separadorEsperaInserido = true;
             }
-            texto += `${posicao} - ${formatarNome(j.nome)}${j.pago ? ' ✅' : ''}\n`;
+            const horarioJogador = multiplosHorarios && j.horarioInicio && j.horarioFim
+                ? ` [${j.horarioInicio} às ${j.horarioFim}]`
+                : "";
+            texto += `${posicao} - ${formatarNome(j.nome)}${horarioJogador}${j.pago ? ' ✅' : ''}\n`;
         });
         navigator.clipboard.writeText(texto).then(() => mostrarToast(e.clientX, e.clientY));
     };

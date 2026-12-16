@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/MaximusGugu/lista-queeridas/refs/heads/main/favicon.png" />
     <title>Inscrição - Queeridas Volleyball</title>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20260917-1">
+    <link rel="stylesheet" href="style.css?v=20261216-1">
     <script src="standalone-navigation.js" defer></script>
 </head>
 <body class="public-form-page">
@@ -58,6 +58,13 @@
                         <input type="text" id="iptNome" class="input-text" placeholder="Nome e sobrenome" autocomplete="name" aria-describedby="nomeError" required>
                         <p id="nomeError" class="login-message is-erro hidden" role="alert"></p>
                     </div>
+                    <div id="publicScheduleField" class="campo hidden">
+                        <label for="iptHorario">Horário:</label>
+                        <select id="iptHorario" class="input-text" aria-describedby="horarioError" required>
+                            <option value="">Selecione um horário</option>
+                        </select>
+                        <p id="horarioError" class="login-message is-erro hidden" role="alert"></p>
+                    </div>
                     <div class="campo">
                         <label>E-mail:</label>
                         <div class="public-account-row">
@@ -98,7 +105,7 @@
         const CACHE_FORM_VALIDADE_MS = 7 * 24 * 60 * 60 * 1000;
         const TIMEOUT_CONFIRMACAO_MS = 12000;
         const CAMPOS_PUBLICOS_CACHE = [
-            "nomeJogo", "data", "dia", "inicio", "fim", "quadra", "valorTexto",
+            "nomeJogo", "data", "dia", "inicio", "fim", "horarios", "quadra", "valorTexto",
             "textoApoio", "mapaLink", "grupoLink", "abreDiasAntes", "abreHorario"
         ];
         const authGate = document.getElementById('publicAuthGate');
@@ -106,6 +113,9 @@
         const formInscricao = document.getElementById('formInscricao');
         const inputNome = document.getElementById('iptNome');
         const nomeError = document.getElementById('nomeError');
+        const publicScheduleField = document.getElementById('publicScheduleField');
+        const inputHorario = document.getElementById('iptHorario');
+        const horarioError = document.getElementById('horarioError');
         const inputEmail = document.getElementById('iptEmail');
         const btnGoogle = document.getElementById('btnPublicGoogleLogin');
         const btnTrocarConta = document.getElementById('btnSwitchPublicAccount');
@@ -180,6 +190,7 @@
         }
 
         let nomeFoiValidado = false;
+        let horarioFoiValidado = false;
 
         function validarNomeCompleto(mostrarErro = false) {
             if (mostrarErro) nomeFoiValidado = true;
@@ -196,6 +207,72 @@
 
         inputNome.addEventListener('input', () => validarNomeCompleto());
         inputNome.addEventListener('blur', () => validarNomeCompleto(true));
+
+        function obterHorariosPublicos(cfg) {
+            if (Array.isArray(cfg?.horarios)) {
+                return cfg.horarios.filter(horario => horario?.id && horario?.inicio && horario?.fim);
+            }
+            return cfg?.inicio && cfg?.fim
+                ? [{ id: 'horario-1', inicio: cfg.inicio, fim: cfg.fim }]
+                : [];
+        }
+
+        function formatarIntervaloHorario(horario) {
+            return `${horario.inicio} às ${horario.fim}`;
+        }
+
+        function configurarSeletorHorarios(cfg) {
+            const horarios = obterHorariosPublicos(cfg);
+            const valorAnterior = inputHorario.value;
+            inputHorario.replaceChildren();
+
+            if (horarios.length > 1) {
+                const placeholder = document.createElement('option');
+                placeholder.value = '';
+                placeholder.textContent = 'Selecione um horário';
+                inputHorario.appendChild(placeholder);
+            }
+
+            horarios.forEach(horario => {
+                const option = document.createElement('option');
+                option.value = horario.id;
+                option.textContent = formatarIntervaloHorario(horario);
+                inputHorario.appendChild(option);
+            });
+
+            if (!horarios.length) {
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = 'Nenhum horário disponível';
+                inputHorario.appendChild(option);
+            }
+
+            const valorAindaExiste = horarios.some(horario => horario.id === valorAnterior);
+            inputHorario.value = horarios.length === 1
+                ? horarios[0].id
+                : (valorAindaExiste ? valorAnterior : '');
+            inputHorario.disabled = !horarios.length;
+            publicScheduleField.classList.toggle('hidden', horarios.length === 1);
+            validarHorario(false, cfg);
+            return horarios;
+        }
+
+        function validarHorario(mostrarErro = false, cfg = formularioAtual) {
+            if (mostrarErro) horarioFoiValidado = true;
+            const horarios = obterHorariosPublicos(cfg);
+            const horarioValido = horarios.some(horario => horario.id === inputHorario.value);
+            const exibirErro = horarioFoiValidado && !horarioValido;
+            const mensagem = horarios.length
+                ? 'Por favor, selecione um horário.'
+                : 'Nenhum horário está disponível para esta lista.';
+
+            inputHorario.setAttribute('aria-invalid', String(exibirErro));
+            horarioError.textContent = exibirErro ? mensagem : '';
+            horarioError.classList.toggle('hidden', !exibirErro);
+            return horarioValido;
+        }
+
+        inputHorario.addEventListener('change', () => validarHorario(true));
 
         function mensagemErroGoogle(error) {
             if (error?.code === 'auth/network-request-failed') return 'Sem conexão com o Google. Verifique sua internet.';
@@ -324,12 +401,13 @@
         }
 
         function preencherDadosFormulario(cfg) {
+            const horarios = configurarSeletorHorarios(cfg);
             document.querySelector('.grid-info').style.display = 'grid';
             document.getElementById('txtTitulo').innerText = cfg.nomeJogo || "";
             document.getElementById('txtData').innerText = `${cfg.data || ""}${cfg.dia ? ` (${cfg.dia})` : ""}`;
-            document.getElementById('txtHora').innerText = cfg.inicio && cfg.fim
-                ? `${cfg.inicio} às ${cfg.fim}`
-                : cfg.inicio || cfg.fim || "";
+            document.getElementById('txtHora').innerText = horarios.length > 1
+                ? `${horarios.length} horários disponíveis`
+                : (horarios[0] ? formatarIntervaloHorario(horarios[0]) : "Horário a definir");
             document.getElementById('txtLocal').innerText = cfg.quadra || "";
             document.getElementById('txtValor').innerText = cfg.valorTexto || "";
             document.getElementById('txtDescricao').innerText = cfg.textoApoio || "";
@@ -384,12 +462,14 @@
             const msgListaFechada = document.getElementById('msgListaFechada');
 
             if (cfg.aberto) {
+                const temHorarios = obterHorariosPublicos(cfg).length > 0;
                 tag.innerText = "● INSCRIÇÕES ABERTAS";
                 tag.className = "status-tag tag-aberto";
-                btn.disabled = false;
-                btn.innerText = "ENVIAR";
+                btn.disabled = !temHorarios;
+                btn.innerText = temHorarios ? "ENVIAR" : "HORÁRIO INDISPONÍVEL";
                 formBody.style.display = "block";
                 msgListaFechada.style.display = "none";
+                if (!temHorarios) validarHorario(true, cfg);
             } else {
                 tag.innerText = "● INSCRIÇÕES FECHADAS";
                 tag.className = "status-tag tag-fechado";
@@ -467,6 +547,10 @@
                 inputNome.focus();
                 return;
             }
+            if (!validarHorario(true)) {
+                inputHorario.focus();
+                return;
+            }
             const btn = document.getElementById('btnSubmit');
             btn.disabled = true;
             btnTrocarConta.disabled = true;
@@ -480,11 +564,16 @@
                 const nome = inputNome.value.trim().replace(/\s+/g, ' ');
                 const email = usuario.email;
                 const autorUid = usuario.uid;
+                const horarioSelecionadoId = inputHorario.value;
+                let horarioConfirmado = null;
                 await runTransaction(db, async transaction => {
                     const formularioSnap = await transaction.get(formularioRef);
                     if (!formularioSnap.exists() || !formularioSnap.data().vigente) throw new Error("LINK_EXPIRADO");
                     const formulario = formularioSnap.data();
                     if (!formulario.aberto) throw new Error("FORMULARIO_FECHADO");
+                    const horariosDisponiveis = obterHorariosPublicos(formulario);
+                    horarioConfirmado = horariosDisponiveis.find(horario => horario.id === horarioSelecionadoId);
+                    if (!horarioConfirmado) throw new Error("HORARIO_INVALIDO");
 
                     const contadorInscricoes = Number(formulario.contadorInscricoes || 0) + 1;
                     const posicao = Number(formulario.ocupacaoInicial || 0) + contadorInscricoes + 1;
@@ -497,6 +586,7 @@
                         listaId: formulario.listaId,
                         nome,
                         email,
+                        horarioId: horarioConfirmado.id,
                         posicao,
                         status,
                         autorUid,
@@ -512,7 +602,7 @@
 
                 document.getElementById('corpoForm').style.display = 'none';
                 document.getElementById('successTitle').innerText = "Inscrição confirmada!";
-                document.getElementById('successText').innerHTML = "Agradecemos sua inscrição 💖<br>Aguarde pelo lançamento da lista no grupo do WhatsApp.";
+                document.getElementById('successText').innerHTML = `Horário: <strong>${formatarIntervaloHorario(horarioConfirmado)}</strong><br><br>Agradecemos sua inscrição 💖<br>Aguarde pelo lançamento da lista no grupo do WhatsApp.`;
                 document.getElementById('sucesso').style.display = 'block';
             } catch (err) {
                 if (err.message === "LINK_EXPIRADO") {
@@ -522,6 +612,11 @@
                     mostrarMensagemAuth("Entre novamente com o Google para concluir a inscrição.");
                 } else if (err.message === "FORMULARIO_FECHADO") {
                     if (formularioAtual) renderForm({ ...formularioAtual, aberto: false });
+                } else if (err.message === "HORARIO_INVALIDO") {
+                    inputHorario.value = '';
+                    horarioFoiValidado = true;
+                    validarHorario(true);
+                    inputHorario.focus();
                 } else {
                     console.error("Erro ao salvar inscrição:", err);
                     alert("Erro ao salvar. Tente novamente.");
